@@ -1,0 +1,48 @@
+{
+  "Classical LS FAP": {
+    "drw": {
+      "fpr_at_drw_threshold": 0.001,
+      "tpr_at_drw_threshold": 0.0037,
+      "tpr_at_own_fpr_1e-3": 0.0037
+    },
+    "bpl": {
+      "fpr_at_drw_threshold": 0.00825,
+      "tpr_at_drw_threshold": 0.0053,
+      "tpr_at_own_fpr_1e-3": 0.0005
+    },
+    "drw_flares": {
+      "fpr_at_drw_threshold": 0.000725,
+      "tpr_at_drw_threshold": 0.0025,
+      "tpr_at_own_fpr_1e-3": 0.0035
+    }
+  },
+  "LightGBM trained on DRW only": {
+    "drw": {
+      "fpr_at_drw_threshold": 0.001,
+      "tpr_at_drw_threshold": 0.08035,
+      "tpr_at_own_fpr_1e-3": 0.08035
+    },
+    "bpl": {
+      "fpr_at_drw_threshold": 0.009625,
+      "tpr_at_drw_threshold": 0.0756,
+      "tpr_at_own_fpr_1e-3": 0.0414
+    },
+    "drw_flares": {
+      "fpr_at_drw_threshold": 0.003575,
+      "tpr_at_drw_threshold": 0.0632,
+      "tpr_at_own_fpr_1e-3": 0.044
+    }
+  },
+  "LightGBM trained on DRW + other model (held-out test)": {
+    "bpl": {
+      "fpr_at_drw_threshold": 0.007325,
+      "tpr_at_drw_threshold": 0.0707,
+      "tpr_at_own_fpr_1e-3": 0.0402
+    },
+    "drw_flares": {
+      "fpr_at_drw_threshold": 0.005925,
+      "tpr_at_drw_threshold": 0.0664,
+      "tpr_at_own_fpr_1e-3": 0.0406
+    }
+  }
+}

@@ -52,10 +52,33 @@ the conservative number. TPR at 10⁻⁴ rests on only 8 false positives, so it 
 The overall AUC is low by design: the prior includes many binaries far below
 the red-noise floor.
 
+## Robustness to the noise model (`scripts/run_robustness.py`)
+
+Classifier (conservative feature set) trained on DRW, tested on single-AGN noise
+it never saw: a **bending power law** (steeper high-frequency slope 2.5–3.5) and
+**DRW + stochastic flares**. Test sets: 40k singles / 10k binaries per model.
+
+| Test noise | Classical LS: TPR @ FPR 10⁻³ | LightGBM: TPR @ FPR 10⁻³ | LightGBM: real FPR if threshold set on DRW sims |
+|---|---|---|---|
+| DRW (seen) | 0.4% | 8.0% | 0.10% (by construction) |
+| Bending power law | 0.1% | 4.1% | 0.96% (~10× too high) |
+| DRW + flares | 0.4% | 4.4% | 0.36% (~4× too high) |
+
+- The ranking advantage **survives** on unseen noise: about 10–40× the classical test,
+  but about half the in-distribution recovery.
+- **False-alarm rates calibrated on DRW simulations are not reliable.** They
+  underestimate the real rate by up to ~10× for steep-spectrum noise. The classical
+  test has the same problem (8× inflation).
+- Training on DRW plus one other model did **not** improve results on the held-out
+  model (4.0% / 4.1%), so more noise types alone are not the fix.
+  Calibration must come from data (e.g., per-object PSD fits or real-AGN control samples).
+
+See `results/robustness.png` and `results/robustness.json`.
+
 ## Roadmap
 
-1. **Noise-model robustness:** test on noise the model never saw (bending power-law PSD,
-   CARMA(2,1), DRW with flares/changing-look events).
+1. **Data-driven false-alarm calibration:** per-object PSD fits and real-AGN control samples (DRW-calibrated thresholds fail on non-DRW noise; see above), plus
+   CARMA(2,1) and changing-look events as further unseen-noise tests.
 2. **Realistic cadence:** `rubin_sim` OpSim baseline (WFD vs DDF), 6 bands with
    correlated variability; ZTF cadence for real-data validation.
 3. **Physical signals:** hydro-sim circumbinary templates, self-lensing flares,

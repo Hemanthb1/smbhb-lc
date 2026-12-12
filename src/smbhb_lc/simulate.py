@@ -95,22 +95,71 @@ def drw(t: np.ndarray, tau: float, sigma: float, rng: np.random.Generator) -> np
     return x
 
 
+def bending_powerlaw(t, tau, sigma, rng, slope_lo=None, slope_hi=None, dt_grid=1.0):
+    """Gaussian red noise with a bending power-law PSD (Timmer & Koenig 1995).
+
+    PSD ~ f^-slope_lo / (1 + (f/f_b)^(slope_hi - slope_lo)), f_b = 1/(2 pi tau).
+    A DRW is the special case slope_lo=0, slope_hi=2; real AGN light curves often
+    show steeper high-frequency slopes (~2.5-3.5). Rescaled to rms = sigma.
+    """
+    slope_lo = rng.uniform(0.0, 1.0) if slope_lo is None else slope_lo
+    slope_hi = rng.uniform(2.5, 3.5) if slope_hi is None else slope_hi
+    span = t.max() - t.min()
+    n = int(2 ** np.ceil(np.log2(4 * span / dt_grid)))  # pad x4 against red-noise leak
+    f = np.fft.rfftfreq(n, dt_grid)[1:]
+    fb = 1 / (2 * np.pi * tau)
+    psd = f ** (-slope_lo) / (1 + (f / fb) ** (slope_hi - slope_lo))
+    amp = np.sqrt(psd / 2)
+    spec = np.r_[0, amp * (rng.normal(size=f.size) + 1j * rng.normal(size=f.size))]
+    x = np.fft.irfft(spec, n)
+    start = rng.integers(0, n - int(span / dt_grid) - 2)
+    grid = (np.arange(n) - start) * dt_grid + t.min()
+    y = np.interp(t, grid, x)
+    return (y - y.mean()) / (y.std() + 1e-12) * sigma
+
+
+def drw_with_flares(t, tau, sigma, rng, rate_per_yr=0.3):
+    """DRW plus stochastic flares (fast Gaussian rise, exponential decay)."""
+    y = drw(t, tau, sigma, rng)
+    n = rng.poisson(rate_per_yr * (t.max() - t.min()) / 365.25)
+    for _ in range(n):
+        t0 = rng.uniform(t.min(), t.max())
+        a = rng.uniform(1.0, 3.0) * sigma
+        rise, decay = rng.uniform(10, 40), rng.uniform(50, 250)
+        dtt = t - t0
+        prof = np.where(dtt < 0, np.exp(-0.5 * (dtt / rise) ** 2), np.exp(-dtt / decay))
+        y = y - a * prof  # brighter = smaller magnitude
+    return y
+
+
+NOISE_MODELS = ("drw", "bpl", "drw_flares")
+
+
 def simulate_one(
     rng: np.random.Generator,
     binary: bool,
     cadence: Cadence = LSST_WFD,
     priors: PriorRanges | None = None,
     mean_mag: float = 21.0,
+    noise: str = "drw",
 ) -> dict:
     priors = priors or PriorRanges()
+
     def lu(lo_hi):  # log-uniform draw
         return float(np.exp(rng.uniform(*np.log(lo_hi))))
 
     t = cadence.sample(rng)
     baseline = cadence.baseline_yr * 365.25
     tau, sigma, err0 = lu(priors.tau_days), lu(priors.sigma_mag), lu(priors.phot_err)
-    mag = mean_mag + drw(t, tau, sigma, rng)
-    meta = dict(binary=int(binary), tau=tau, sigma=sigma, phot_err=err0,
+    if noise == "drw":
+        mag = mean_mag + drw(t, tau, sigma, rng)
+    elif noise == "bpl":
+        mag = mean_mag + bending_powerlaw(t, tau, sigma, rng)
+    elif noise == "drw_flares":
+        mag = mean_mag + drw_with_flares(t, tau, sigma, rng)
+    else:
+        raise ValueError(noise)
+    meta = dict(binary=int(binary), tau=tau, sigma=sigma, phot_err=err0, noise=noise,
                 period=np.nan, amp=np.nan, n_cycles=np.nan, shape="none")
     if binary:
         n_cyc = lu(priors.n_cycles)

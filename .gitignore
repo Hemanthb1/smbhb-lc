@@ -2,3 +2,4 @@ results/features.npz
 __pycache__/
 *.egg-info/
 results_log.txt
+results/features*.npz
