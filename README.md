@@ -1,87 +1,68 @@
 # smbhb-lc
 
-Classifying **periodic (SMBH-binary candidate)** vs **stochastic (single AGN)** light curves for Rubin/LSST.
+Finding supermassive black hole binaries (SMBHBs) in quasar light curves.
 
-Red-noise AGN variability routinely produces high Lomb–Scargle peaks over a few
-cycles, so classical periodicity tests give huge false-positive rates. This
-package simulates both populations on an LSST-like cadence, extracts
-red-noise-aware features, and trains a classifier evaluated where it matters for
-~10⁷ LSST quasars: **true-positive rate at FPR ≤ 10⁻³**.
+Binary black holes can make a quasar's brightness vary periodically. The
+problem is that normal quasars also vary randomly ("red noise"), and that
+random variability often looks periodic. `smbhb-lc` simulates both kinds of
+light curves and trains a machine-learning classifier to tell them apart.
 
-## Quick start
+## Installation
 
 ```bash
+git clone https://github.com/Hemanthb1/smbhb-lc.git
+cd smbhb-lc
 pip install -e ".[dev]"
 pytest -q
-python scripts/run_baseline.py --n-train 20000 --n-test-bin 20000 --n-test-single 80000
 ```
 
-## What's simulated (v0.1)
+## Usage
 
-| Component | Model |
-|---|---|
-| Cadence | 10-yr, ~180-day seasons, Poisson visits every ~6 d, single band (~290 epochs) |
-| Single AGN | Damped random walk, τ ∈ [30, 1500] d, σ ∈ [0.05, 0.25] mag (log-uniform) |
-| Binary | DRW + periodic term, amplitude/σ ∈ [0.1, 2], 2–30 cycles in baseline |
-| Periodic shapes | sine (Doppler), sine + 2nd harmonic (eccentric), sawtooth, periodic bursts |
-| Noise | Gaussian, 0.01–0.05 mag |
+```bash
+# Train and test the classifier (~10 min on 2 CPU cores)
+python scripts/run_baseline.py
 
-## Features
+# Test on noise models the classifier never saw
+python scripts/run_robustness.py
+```
 
-Lomb–Scargle peak power/FAP/period, a **whitened** peak significance (power-law
-red-noise trend removed), sinusoid and 2-harmonic fit gains, **phase/amplitude
-coherence between baseline halves and thirds**, **structure-function dip at the
-period** (SF(P)/SF(P/2)), plus generic variability statistics.
+Results (figures and JSON) are written to `results/`.
 
-## Baseline results (20k+20k train; 20k binaries / 80k singles test)
+## How it works
 
-| Method | AUC | TPR @ FPR 10⁻² | TPR @ 10⁻³ | TPR @ 10⁻⁴ |
-|---|---|---|---|---|
-| LS white-noise FAP (classical) | 0.555 | 2.6% | 0.4% | 0.1% |
-| LS whitened peak | 0.553 | 1.6% | 0.1% | 0.0% |
-| LightGBM, all features | 0.637 | 15.1% | 10.2% | 7.2% |
-| LightGBM, no period-location features | 0.632 | 13.6% | 8.0% | 3.9% |
+1. **Simulate** 10-year, LSST-like light curves:
+   - single quasars: damped random walk (DRW) noise
+   - binaries: the same noise plus a periodic signal (sine, eccentric,
+     sawtooth or bursty shape)
+2. **Extract features**, e.g. periodogram peak strength, whether the period
+   keeps the same phase across the light curve, and whether variability dips
+   at the period.
+3. **Classify** with LightGBM and compare with a standard Lomb–Scargle test.
 
-Recovery at FPR 10⁻³ is ~70% for amplitude ≥ σ_DRW with ≥ 15 cycles, and ≈ 0
-below amplitude ≈ 0.6 σ_DRW. 95% of detections recover the period within 10%.
-See `results/roc_lowfpr.png` and `results/recovery_grid.png`.
+## Results (simulations)
 
-**Caveats.** Part of the low-FPR gain (10⁻⁴ column) comes from *where* the
-peak falls, which partly reflects the simulated period prior; the ablation row is
-the conservative number. TPR at 10⁻⁴ rests on only 8 false positives, so it is noisy.
-The overall AUC is low by design: the prior includes many binaries far below
-the red-noise floor.
+Binaries recovered when only 1 in 1,000 single quasars is wrongly flagged:
 
-## Robustness to the noise model (`scripts/run_robustness.py`)
+| Test noise | Lomb–Scargle | This classifier |
+|---|---|---|
+| DRW (seen in training) | 0.4% | 8.0% |
+| Bending power law (unseen) | 0.1% | 4.1% |
+| DRW + flares (unseen) | 0.4% | 4.4% |
 
-Classifier (conservative feature set) trained on DRW, tested on single-AGN noise
-it never saw: a **bending power law** (steeper high-frequency slope 2.5–3.5) and
-**DRW + stochastic flares**. Test sets: 40k singles / 10k binaries per model.
+The classifier finds about 20× more binaries than Lomb–Scargle, and keeps a
+10–40× advantage on noise it never saw. False-alarm rates calibrated on DRW
+simulations, however, can be up to about 10× too low for other noise
+types, for both methods. Calibrating them on real data is the next step.
 
-| Test noise | Classical LS: TPR @ FPR 10⁻³ | LightGBM: TPR @ FPR 10⁻³ | LightGBM: real FPR if threshold set on DRW sims |
-|---|---|---|---|
-| DRW (seen) | 0.4% | 8.0% | 0.10% (by construction) |
-| Bending power law | 0.1% | 4.1% | 0.96% (~10× too high) |
-| DRW + flares | 0.4% | 4.4% | 0.36% (~4× too high) |
+![Robustness](results/robustness.png)
 
-- The ranking advantage **survives** on unseen noise: about 10–40× the classical test,
-  but about half the in-distribution recovery.
-- **False-alarm rates calibrated on DRW simulations are not reliable.** They
-  underestimate the real rate by up to ~10× for steep-spectrum noise. The classical
-  test has the same problem (8× inflation).
-- Training on DRW plus one other model did **not** improve results on the held-out
-  model (4.0% / 4.1%), so more noise types alone are not the fix.
-  Calibration must come from data (e.g., per-object PSD fits or real-AGN control samples).
+## Planned
 
-See `results/robustness.png` and `results/robustness.json`.
+- Calibrate false-alarm rates on real ZTF quasar light curves
+- Realistic multi-band LSST cadences (OpSim)
+- Transformer model, compared with this baseline
+- Re-analysis of published periodic-quasar candidates
 
-## Roadmap
+## Author
 
-1. **Data-driven false-alarm calibration:** per-object PSD fits and real-AGN control samples (DRW-calibrated thresholds fail on non-DRW noise; see above), plus
-   CARMA(2,1) and changing-look events as further unseen-noise tests.
-2. **Realistic cadence:** `rubin_sim` OpSim baseline (WFD vs DDF), 6 bands with
-   correlated variability; ZTF cadence for real-data validation.
-3. **Physical signals:** hydro-sim circumbinary templates, self-lensing flares,
-   period/phase drift.
-4. **Deep model:** transformer on irregular multi-band light curves vs. this baseline.
-5. **Real data:** published ZTF/CRTS/PTF periodic-quasar candidates through ALeRCE as a stress test.
+Hemanth Bommireddy (Universidad de Chile). MIT License.
